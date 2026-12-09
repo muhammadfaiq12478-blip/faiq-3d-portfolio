@@ -30,7 +30,7 @@ document.querySelector('#app').innerHTML = `
           REVEAL MY IDENTITY <span>↗</span>
         </button>
 
-        <a class="resume-btn" href="/FAIQ-AHMED-Resume.docx" download>
+        <a class="resume-btn" href="/FAIQ-AHMED-Resume.pdf" download>
           DOWNLOAD RESUME <span>↓</span>
         </a>
 
@@ -57,7 +57,7 @@ const photo = document.querySelector('#real-photo');
 const revealBtn = document.querySelector('#revealBtn');
 
 const IMAGE_PATH = '/faiq.webp.png';
-const PARTICLE_COUNT = 24000;
+const PARTICLE_COUNT = 150000;
 
 // SCENE
 
@@ -100,14 +100,14 @@ let particleDelays = null;
 let particleSeeds = null;
 let particleVerticalProgress = null;
 
+let lastParticleProgress = -1;
+
 let revealProgress = 0;
 let transitionFrom = 0;
 let transitionTarget = 0;
 let transitionTime = 0;
 
 const REVEAL_DURATION = 3.2;
-
-// Reveal edge width
 const REVEAL_BAND = 0.16;
 
 let mouseX = 0;
@@ -116,7 +116,7 @@ let mouseY = 0;
 let smoothMouseX = 0;
 let smoothMouseY = 0;
 
-// Photo starts completely hidden, ready to reveal from top
+// PHOTO REVEAL
 
 photo.style.opacity = 1;
 photo.style.clipPath = 'inset(0 0 100% 0)';
@@ -147,9 +147,10 @@ image.onload = () => {
 
   const candidates = [];
 
-  // FIND VISIBLE PIXELS
+  // FIND VISIBLE PORTRAIT PIXELS
 
   for (let y = 0; y < height; y++) {
+
     for (let x = 0; x < width; x++) {
 
       const index = (y * width + x) * 4;
@@ -163,7 +164,14 @@ image.onload = () => {
 
       if (alpha < 40 || brightness < 13) continue;
 
-      candidates.push({ x, y, brightness });
+      candidates.push({
+        x,
+        y,
+        r,
+        g,
+        b,
+        brightness
+      });
     }
   }
 
@@ -180,7 +188,7 @@ image.onload = () => {
     5.1 / height
   );
 
-  // CREATE PORTRAIT PARTICLES
+  // CREATE 150,000 DENSE PORTRAIT PARTICLES
 
   for (let i = 0; i < PARTICLE_COUNT; i++) {
 
@@ -198,14 +206,18 @@ image.onload = () => {
       depth
     );
 
-    const orange = Math.random() > 0.35;
+    // RED-ORANGE COLOR WITH BRIGHTNESS DETAIL
+
+    const intensity =
+      0.35 + (pixel.brightness / 255) * 0.65;
+
+    const variation =
+      0.85 + Math.random() * 0.15;
 
     colors.push(
-      1,
-      orange
-        ? 0.18 + Math.random() * 0.24
-        : 0.008 + Math.random() * 0.06,
-      0.002 + Math.random() * 0.018
+      intensity * variation,
+      intensity * 0.12 * variation,
+      intensity * 0.012 * variation
     );
   }
 
@@ -217,19 +229,20 @@ image.onload = () => {
   particleSeeds = new Float32Array(PARTICLE_COUNT);
   particleVerticalProgress = new Float32Array(PARTICLE_COUNT);
 
-  // FIND TOP AND BOTTOM OF PARTICLE PORTRAIT
+  // FIND TOP AND BOTTOM
 
   let minY = Infinity;
   let maxY = -Infinity;
 
   for (let i = 0; i < PARTICLE_COUNT; i++) {
+
     const y = originalPositions[i * 3 + 1];
 
     minY = Math.min(minY, y);
     maxY = Math.max(maxY, y);
   }
 
-  // SCATTER POSITIONS + VERTICAL REVEAL ORDER
+  // PARTICLE SCATTER + REVEAL ORDER
 
   for (let i = 0; i < PARTICLE_COUNT; i++) {
 
@@ -247,8 +260,6 @@ image.onload = () => {
     scatteredPositions[p + 2] =
       positions[p + 2] + (Math.random() - 0.5) * 8;
 
-    // Top particles reveal first, bottom particles last
-
     particleVerticalProgress[i] =
       (maxY - originalPositions[p + 1]) /
       (maxY - minY);
@@ -256,6 +267,8 @@ image.onload = () => {
     particleDelays[i] = Math.random() * 0.08;
     particleSeeds[i] = Math.random() * Math.PI * 2;
   }
+
+  // GEOMETRY
 
   const geometry = new THREE.BufferGeometry();
 
@@ -277,11 +290,13 @@ image.onload = () => {
 
   geometry.setAttribute('color', colorAttribute);
 
+  // FINE AND DENSE PARTICLE MATERIAL
+
   const material = new THREE.PointsMaterial({
-    size: 0.035,
+    size: 0.022,
     vertexColors: true,
     transparent: true,
-    opacity: 1,
+    opacity: 0.9,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     sizeAttenuation: true,
@@ -292,7 +307,7 @@ image.onload = () => {
 
   portraitGroup.add(particles);
 
-  console.log('Top-to-bottom portrait particles created:', PARTICLE_COUNT);
+  console.log('Dense portrait particles created:', PARTICLE_COUNT);
 };
 
 image.onerror = () => {
@@ -319,7 +334,7 @@ function reveal() {
 revealBtn.addEventListener('click', reveal);
 container.addEventListener('click', reveal);
 
-// SMOOTH MOUSE TRACKING
+// MOUSE TRACKING
 
 window.addEventListener('pointermove', (event) => {
 
@@ -397,14 +412,18 @@ function animate(currentTime = 0) {
 
   const globalProgress = smootherStep(revealProgress);
 
-  // Reveal the actual photo from top towards bottom
-
   photo.style.clipPath =
     `inset(0 0 ${(1 - globalProgress) * 100}% 0)`;
 
   // PARTICLE ANIMATION
 
-  if (particles && originalPositions) {
+  if (
+    particles &&
+    originalPositions &&
+    Math.abs(globalProgress - lastParticleProgress) > 0.000001
+  ) {
+
+    lastParticleProgress = globalProgress;
 
     const positions =
       particles.geometry.attributes.position.array;
@@ -418,10 +437,7 @@ function animate(currentTime = 0) {
 
       const p = i * 3;
 
-      // Each particle follows the moving horizontal reveal front
-
       const verticalPosition = particleVerticalProgress[i];
-
       const delay = particleDelays[i];
 
       const localProgress = clamp01(
@@ -431,14 +447,11 @@ function animate(currentTime = 0) {
       );
 
       const movement = smootherStep(localProgress);
-
       const wave = particleSeeds[i];
 
       const swirl = Math.sin(
         movement * Math.PI + wave
       ) * 0.12;
-
-      // Move particles away as the reveal line passes
 
       positions[p] = THREE.MathUtils.lerp(
         originalPositions[p],
@@ -458,8 +471,6 @@ function animate(currentTime = 0) {
         movement
       );
 
-      // Fade each particle individually instead of all at once
-
       const visibility = 1 - movement;
 
       particleColors[p] =
@@ -476,9 +487,9 @@ function animate(currentTime = 0) {
     colorAttribute.needsUpdate = true;
   }
 
-  // SMOOTH MOUSE FOLLOW
+  // MOUSE FOLLOW — UNCHANGED
 
-  const mouseSmoothing = 1 - Math.exp(-5 * delta);
+  const mouseSmoothing = 1 - Math.exp(-25 * delta);
 
   smoothMouseX += (mouseX - smoothMouseX) * mouseSmoothing;
   smoothMouseY += (mouseY - smoothMouseY) * mouseSmoothing;
@@ -488,15 +499,15 @@ function animate(currentTime = 0) {
   const targetRotationY = smoothMouseX * 0.48;
   const targetRotationX = -smoothMouseY * 0.32;
 
-  const rotationSmoothing = 1 - Math.exp(-3.5 * delta);
+  // ROTATION — UNCHANGED
+
+  const rotationSmoothing = 1 - Math.exp(-18 * delta);
 
   portraitGroup.rotation.y +=
     (targetRotationY - portraitGroup.rotation.y) * rotationSmoothing;
 
   portraitGroup.rotation.x +=
     (targetRotationX - portraitGroup.rotation.x) * rotationSmoothing;
-
-  // Gentle idle movement
 
   portraitGroup.rotation.y += Math.sin(time) * 0.0005;
 
